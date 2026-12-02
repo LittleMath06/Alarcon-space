@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de Lances por Embalagem</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #fff; --text: #1d2733; --muted: #5d6b7a; --line: #dde3ea;
+    --primary: #1f5fa8; --primary-h: #174a85; --danger: #b3261e;
+    --ok-bg: #e6f4ea; --ok-tx: #1e6b34; --ok-bd: #9fd3ad;
+    --warn-bg: #fff6d6; --warn-tx: #7a5a00; --warn-bd: #ecd27a;
+    --err-bg: #fde7e6; --err-tx: #a1201a; --err-bd: #f1a8a4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { background: var(--primary); color: #fff; padding: 16px 24px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  header p { margin: 2px 0 0; opacity: .85; font-size: 13px; }
+  main { max-width: 1400px; margin: 0 auto; padding: 20px 16px 40px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .toolbar .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #eef2f6; }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  button.primary:hover { background: var(--primary-h); }
+  button.danger { color: var(--danger); border-color: var(--err-bd); }
+  button.danger:hover { background: var(--err-bg); }
+  button.icon { padding: 4px 8px; font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 1100px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { background: #f8fafc; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); position: sticky; top: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.ok   td:first-child { box-shadow: inset 4px 0 0 #2e9e4f; }
+  tr.warn td:first-child { box-shadow: inset 4px 0 0 #d9a400; }
+  tr.err  td:first-child { box-shadow: inset 4px 0 0 #d33a2f; }
+  tr.err { background: #fff8f8; }
+  .dist { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dist .bad { color: var(--err-tx); font-weight: 700; background: var(--err-bg); padding: 0 3px; border-radius: 3px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .check-ok { color: var(--ok-tx); }
+  .check-bad { color: var(--err-tx); font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-tx); border-color: var(--ok-bd); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn-tx); border-color: var(--warn-bd); }
+  .badge.err { background: var(--err-bg); color: var(--err-tx); border-color: var(--err-bd); }
+  .msg { font-size: 12px; margin-top: 4px; max-width: 280px; }
+  .err .msg { color: var(--err-tx); }
+  .actions { white-space: nowrap; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  tfoot td { font-weight: 600; background: #f8fafc; border-bottom: none; }
+  .totals { display: flex; flex-wrap: wrap; gap: 24px; padding: 12px 16px; border-top: 1px solid var(--line); background: #f8fafc; border-radius: 0 0 8px 8px; }
+  .totals div span { display: block; font-size: 12px; color: var(--muted); }
+  .totals div strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+  /* Modal */
+  dialog { border: none; border-radius: 10px; padding: 0; width: min(560px, calc(100vw - 32px)); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  dialog.wide { width: min(820px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(15, 25, 40, .45); }
+  dialog form { padding: 20px; }
+  dialog h2 { margin: 0 0 14px; font-size: 17px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .grid .full { grid-column: 1 / -1; }
+  .grid .half { grid-column: span 1; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, textarea, select { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid #c8d1db; border-radius: 6px; background: #fff; color: var(--text); }
+  input:focus, textarea:focus { outline: 2px solid #9cc0ea; border-color: var(--primary); }
+  textarea { min-height: 220px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .preview { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: #f4f7fa; font-size: 13px; min-height: 40px; }
+  .preview.err { background: var(--err-bg); color: var(--err-tx); }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  .hint code { background: #eef2f6; padding: 1px 4px; border-radius: 3px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1d2733; color: #fff; padding: 10px 16px; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; max-width: calc(100vw - 32px); }
+  .toast.show { opacity: 1; }
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; }
+    header { padding: 14px 16px; }
+  }
+  @media print {
+    .toolbar, .actions, th:last-child, td:last-child { display: none; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Calculadora de Lances por Embalagem</h1>
+  <p>Divide a quantidade de cada item no menor número de lances (bobinas) dentro da faixa mínima e máxima, de forma equilibrada.</p>
+</header>
+
+<main>
+  <div class="toolbar">
+    <button class="primary" id="btnAdd" type="button">+ Adicionar item</button>
+    <button id="btnPaste" type="button">Colar dados</button>
+    <button id="btnExport" type="button">Exportar CSV</button>
+    <span class="spacer"></span>
+    <button class="danger" id="btnClear" type="button">Limpar tudo</button>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Descrição</th>
+            <th class="num">Quantidade</th>
+            <th class="num">Min</th>
+            <th class="num">Max</th>
+            <th class="num">Nº de lances</th>
+            <th>Tamanho por lance</th>
+            <th>Qtd de embalagens</th>
+            <th>Status</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="totals">
+      <div><span>Total de itens</span><strong id="totItens">0</strong></div>
+      <div><span>Total de embalagens</span><strong id="totEmb">0</strong></div>
+      <div><span>Total de metros</span><strong id="totMetros">0</strong></div>
+      <div><span>Itens com problema</span><strong id="totErr">0</strong></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><span class="badge ok">OK</span> divisão exata, todos os lances na faixa</span>
+    <span><span class="badge warn">Ajuste ±1</span> lances diferem em 1 unidade, todos na faixa</span>
+    <span><span class="badge err">Fora da faixa</span> não é possível respeitar min/max</span>
+  </div>
+</main>
+
+<!-- Formulário de item -->
+<dialog id="dlgItem">
+  <form id="formItem" method="dialog" novalidate>
+    <h2 id="dlgItemTitle">Adicionar item</h2>
+    <div class="grid">
+      <div class="half">
+        <label for="fCodigo">Código</label>
+        <input id="fCodigo" autocomplete="off" placeholder="ex.: 10234">
+      </div>
+      <div class="full" style="grid-column: span 2">
+        <label for="fDescricao">Descrição</label>
+        <input id="fDescricao" autocomplete="off" placeholder="ex.: CABO 1x2,5mm² PT BOBM3">
+      </div>
+      <div>
+        <label for="fQtd">Quantidade total</label>
+        <input id="fQtd" inputmode="decimal" placeholder="26741">
+      </div>
+      <div>
+        <label for="fMin">Mínimo por lance</label>
+        <input id="fMin" inputmode="decimal" placeholder="1500">
+      </div>
+      <div>
+        <label for="fMax">Máximo por lance</label>
+        <input id="fMax" inputmode="decimal" placeholder="2500">
+      </div>
+    </div>
+    <div class="preview" id="itemPreview">Preencha quantidade, mínimo e máximo para ver a divisão.</div>
+    <div class="dialog-actions">
+      <button type="button" data-close>Cancelar</button>
+      <button type="submit" class="primary" id="btnSaveItem">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Colar dados -->
+<dialog id="dlgPaste" class="wide">
+  <form id="formPaste" method="dialog">
+    <h2>Colar dados</h2>
+    <label for="fPaste">Cole as linhas copiadas do Excel/ERP (colunas: item, descrição, quantidade, min, max)</label>
+    <textarea id="fPaste" spellcheck="false" placeholder="10234&#9;CABO 1x2,5mm² PT BOBM3&#9;26741&#9;1500&#9;2500&#10;10235;CABO 1x4mm² AZ RET;3000;80;120"></textarea>
+    <p class="hint">Separador: <code>TAB</code> (copiado do Excel) ou <code>;</code>. Uma linha de cabeçalho é ignorada automaticamente.
+      Números aceitam formato brasileiro (<code>26.741</code> ou <code>1.234,5</code>).</p>
+    <label style="margin-top:10px; display:flex; gap:6px; align-items:center; color:var(--text)">
+      <input type="checkbox" id="fReplace" style="width:auto"> Substituir os itens atuais (em vez de acrescentar)
+    </label>
+    <div class="preview" id="pastePreview">Nenhuma linha reconhecida ainda.</div>
+    <div class="dialog-actions">
+      <button type="button" data-close>Cancelar</button>
+      <button type="submit" class="primary" id="btnImport">Importar</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+/* ============================ Regras de cálculo ============================ */
+
+/**
+ * Divide Q em n lances equilibrados, cada um em [min, max], com o menor n possível.
+ * Retorna { ok, n, base, resto, lances: [{tam, qtd}], soma, foraFaixa, exata, erro }.
+ */
+function calcularLances(Q, min, max) {
+  const r = { ok: false, n: 0, base: 0, resto: 0, grupos: [], soma: 0, foraFaixa: false, exata: false, erro: '' };
+
+  if (![Q, min, max].every(Number.isFinite)) { r.erro = 'Quantidade, mínimo e máximo devem ser números.'; return r; }
+  if (Q <= 0)   { r.erro = 'A quantidade deve ser maior que zero.'; return r; }
+  if (min < 0)  { r.erro = 'O mínimo não pode ser negativo.'; return r; }
+  if (max <= 0) { r.erro = 'O máximo deve ser maior que zero.'; return r; }
+  if (min > max) { r.erro = `Mínimo (${fmt(min)}) maior que o máximo (${fmt(max)}).`; return r; }
+  if (Q < min)  { r.erro = `Quantidade (${fmt(Q)}) menor que o mínimo por lance (${fmt(min)}): não cabe nem em uma embalagem.`; return r; }
+
+  // Menor número de lances que respeita o máximo
+  let n = Math.ceil(Q / max);
+
+  // Q/n > max → aumentar n (salvaguarda; com n = ceil(Q/max) já vale Q/n <= max)
+  while (Q / n > max) n++;
+
+  // Q/n < min → aumentar n reduziria ainda mais Q/n; com o menor n possível
+  // a média já é a maior possível, então a faixa é estreita demais.
+  // Verificação feita sobre os lances inteiros (base e base+1).
+  const base = Math.floor(Q / n);
+  const resto = Q % n;
+  const maior = resto > 0 ? base + 1 : base;
+
+  r.n = n; r.base = base; r.resto = resto;
+  if (n - resto > 0) r.grupos.push({ qtd: n - resto, tam: base });
+  if (resto > 0)     r.grupos.push({ qtd: resto, tam: base + 1 });
+  r.soma = r.grupos.reduce((s, g) => s + g.qtd * g.tam, 0);
+  r.exata = resto === 0;
+
+  r.foraFaixa = r.grupos.some(g => g.tam < min || g.tam > max);
+  if (r.foraFaixa) {
+    // Sugere o que precisaria mudar para caber
+    const menorMax = Math.ceil(Q / Math.floor(Q / min || 1));
+    r.erro = `Com ${n} lance(s) cada um ficaria com ${base === maior ? fmt(base) : fmt(base) + '–' + fmt(maior)}, `
+           + `abaixo do mínimo (${fmt(min)}). Com ${n - 1 > 0 ? n - 1 + ' lance(s)' : 'menos lances'} passaria do máximo (${fmt(max)}). `
+           + `Faixa estreita demais: amplie o máximo para ≥ ${fmt(menorMax)} ou reduza o mínimo para ≤ ${fmt(base)}.`;
+    return r;
+  }
+  if (r.soma !== Q) { r.erro = 'Soma dos lances diferente da quantidade (erro interno).'; return r; }
+
+  r.ok = true;
+  return r;
+}
+
+/* ============================ Formatação / parsing ============================ */
+
+const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+function fmt(v) { return Number.isFinite(v) ? nf.format(v) : '—'; }
+
+/** Interpreta número em formato brasileiro ou internacional. Retorna NaN se inválido. */
+function parseNum(s) {
+  if (typeof s === 'number') return s;
+  s = String(s ?? '').trim().replace(/\s|m$/gi, '');
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');          // 1.234,5
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');          // 26.741
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+/** Quantidades são inteiras (metros/unidades): arredonda o que vier. */
+function parseInt0(s) { const v = parseNum(s); return Number.isFinite(v) ? Math.round(v) : NaN; }
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function distTexto(r) { return r.grupos.map(g => `${g.qtd}×${fmt(g.tam)}`).join(' + '); }
+
+/* ============================ Estado + localStorage ============================ */
+
+const STORAGE_KEY = 'calculadora-lances:v1';
+let itens = [];
+let editId = null;
+
+function carregar() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    itens = Array.isArray(arr) ? arr.filter(x => x && typeof x === 'object') : [];
+  } catch { itens = []; }
+}
+function salvar() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(itens)); }
+  catch { toast('Não foi possível salvar no navegador (armazenamento indisponível).'); }
+}
+function novoId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+/* ============================ Renderização ============================ */
+
+function statusDe(r) {
+  if (!r.ok) return { cls: 'err', label: r.foraFaixa ? 'Fora da faixa' : 'Erro' };
+  if (!r.exata) return { cls: 'warn', label: 'Ajuste ±1' };
+  return { cls: 'ok', label: 'OK' };
+}
+
+function render() {
+  const tbody = document.getElementById('tbody');
+  let totEmb = 0, totMetros = 0, totErr = 0;
+
+  if (!itens.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="empty">Nenhum item cadastrado. Use <b>Adicionar item</b> ou <b>Colar dados</b>.</td></tr>`;
+  } else {
+    tbody.innerHTML = itens.map(it => {
+      const r = calcularLances(it.qtd, it.min, it.max);
+      const st = statusDe(r);
+      if (r.ok) { totEmb += r.n; totMetros += it.qtd; } else totErr++;
+
+      const dist = r.grupos.length
+        ? r.grupos.map(g => {
+            const bad = g.tam < it.min || g.tam > it.max;
+            return `${g.qtd}×<span class="${bad ? 'bad' : ''}">${fmt(g.tam)}</span>`;
+          }).join(' + ')
+        : '—';
+      const emb = r.grupos.length
+        ? r.grupos.map(g => `${g.qtd} de ${fmt(g.tam)}`).join('<br>')
+          + `<div class="sub">Σ ${fmt(r.soma)} ${r.soma === it.qtd ? '<span class="check-ok">✓ confere</span>' : '<span class="check-bad">✗ difere</span>'}</div>`
+        : '—';
+
+      return `<tr class="${st.cls}" data-id="${escapeHtml(it.id)}">
+        <td>${escapeHtml(it.codigo) || '<span class="sub">—</span>'}</td>
+        <td>${escapeHtml(it.descricao) || '<span class="sub">—</span>'}</td>
+        <td class="num">${fmt(it.qtd)}</td>
+        <td class="num">${fmt(it.min)}</td>
+        <td class="num">${fmt(it.max)}</td>
+        <td class="num"><strong>${r.n || '—'}</strong></td>
+        <td class="dist">${dist}</td>
+        <td class="dist">${emb}</td>
+        <td><span class="badge ${st.cls}">${st.label}</span>${r.erro ? `<div class="msg">${escapeHtml(r.erro)}</div>` : ''}</td>
+        <td class="actions">
+          <button class="icon" type="button" data-act="edit" title="Editar">✎ Editar</button>
+          <button class="icon danger" type="button" data-act="del" title="Excluir">✕</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  document.getElementById('totItens').textContent = fmt(itens.length);
+  document.getElementById('totEmb').textContent = fmt(totEmb);
+  document.getElementById('totMetros').textContent = fmt(totMetros);
+  document.getElementById('totErr').textContent = fmt(totErr);
+}
+
+/* ============================ Formulário de item ============================ */
+
+const dlgItem = document.getElementById('dlgItem');
+const fCodigo = document.getElementById('fCodigo');
+const fDescricao = document.getElementById('fDescricao');
+const fQtd = document.getElementById('fQtd');
+const fMin = document.getElementById('fMin');
+const fMax = document.getElementById('fMax');
+const itemPreview = document.getElementById('itemPreview');
+
+function abrirItem(id) {
+  editId = id || null;
+  const it = id ? itens.find(x => x.id === id) : null;
+  document.getElementById('dlgItemTitle').textContent = it ? 'Editar item' : 'Adicionar item';
+  fCodigo.value = it?.codigo ?? '';
+  fDescricao.value = it?.descricao ?? '';
+  fQtd.value = it ? fmt(it.qtd) : '';
+  fMin.value = it ? fmt(it.min) : '';
+  fMax.value = it ? fmt(it.max) : '';
+  atualizarPreviewItem();
+  dlgItem.showModal();
+  (it ? fQtd : fCodigo).focus();
+}
+
+function lerFormItem() {
+  return {
+    codigo: fCodigo.value.trim(),
+    descricao: fDescricao.value.trim(),
+    qtd: parseInt0(fQtd.value),
+    min: parseInt0(fMin.value),
+    max: parseInt0(fMax.value),
+  };
+}
+
+function atualizarPreviewItem() {
+  const d = lerFormItem();
+  if (!fQtd.value.trim() || !fMin.value.trim() || !fMax.value.trim()) {
+    itemPreview.className = 'preview';
+    itemPreview.textContent = 'Preencha quantidade, mínimo e máximo para ver a divisão.';
+    return;
+  }
+  const r = calcularLances(d.qtd, d.min, d.max);
+  if (r.ok) {
+    itemPreview.className = 'preview';
+    itemPreview.innerHTML = `<b>${r.n} lance(s):</b> ${escapeHtml(distTexto(r))} = ${fmt(r.soma)} ✓`;
+  } else {
+    itemPreview.className = 'preview err';
+    itemPreview.textContent = r.erro;
+  }
+}
+
+[fQtd, fMin, fMax].forEach(el => el.addEventListener('input', atualizarPreviewItem));
+
+document.getElementById('formItem').addEventListener('submit', e => {
+  e.preventDefault();
+  const d = lerFormItem();
+  const faltando = [['quantidade', d.qtd, fQtd], ['mínimo', d.min, fMin], ['máximo', d.max, fMax]].find(([, v]) => !Number.isFinite(v));
+  if (faltando) { toast(`Informe um número válido em ${faltando[0]}.`); faltando[2].focus(); return; }
+  if (!d.codigo && !d.descricao) { toast('Informe ao menos o código ou a descrição.'); fCodigo.focus(); return; }
+
+  if (editId) {
+    const i = itens.findIndex(x => x.id === editId);
+    if (i >= 0) itens[i] = { ...itens[i], ...d };
+  } else {
+    itens.push({ id: novoId(), ...d });
+  }
+  salvar(); render(); dlgItem.close();
+  toast(editId ? 'Item atualizado.' : 'Item adicionado.');
+});
+
+/* ============================ Colar dados ============================ */
+
+const dlgPaste = document.getElementById('dlgPaste');
+const fPaste = document.getElementById('fPaste');
+const pastePreview = document.getElementById('pastePreview');
+
+function parseColado(texto) {
+  const linhas = texto.split(/\r?\n/).map(l => l.replace(/\s+$/, '')).filter(l => l.trim());
+  const ok = [], ignoradas = [];
+  linhas.forEach((linha, idx) => {
+    const sep = linha.includes('\t') ? '\t' : linha.includes(';') ? ';' : null;
+    if (!sep) { ignoradas.push({ n: idx + 1, motivo: 'sem separador TAB ou ;' }); return; }
+    let cols = linha.split(sep).map(c => c.trim().replace(/^"(.*)"$/, '$1'));
+    while (cols.length && cols[cols.length - 1] === '') cols.pop();
+
+    // Aceita linhas com descrição ausente (4 colunas: item, qtd, min, max)
+    if (cols.length === 4) cols = [cols[0], '', cols[1], cols[2], cols[3]];
+    if (cols.length < 5) { ignoradas.push({ n: idx + 1, motivo: `${cols.length} coluna(s), esperado 5` }); return; }
+    // Se houver colunas extras no meio (descrição com ; por ex.), junta na descrição
+    if (cols.length > 5) cols = [cols[0], cols.slice(1, cols.length - 3).join(' '), ...cols.slice(-3)];
+
+    const [codigo, descricao, q, mi, ma] = cols;
+    const qtd = parseInt0(q), min = parseInt0(mi), max = parseInt0(ma);
+    if (![qtd, min, max].every(Number.isFinite)) {
+      // Primeira linha não numérica = cabeçalho
+      if (idx === 0) return;
+      ignoradas.push({ n: idx + 1, motivo: 'quantidade/min/max não numéricos' });
+      return;
+    }
+    ok.push({ codigo, descricao, qtd, min, max });
+  });
+  return { ok, ignoradas };
+}
+
+function atualizarPreviewPaste() {
+  const { ok, ignoradas } = parseColado(fPaste.value);
+  if (!fPaste.value.trim()) { pastePreview.className = 'preview'; pastePreview.textContent = 'Nenhuma linha reconhecida ainda.'; return; }
+  const erros = ok.filter(x => !calcularLances(x.qtd, x.min, x.max).ok).length;
+  pastePreview.className = 'preview' + (ok.length ? '' : ' err');
+  pastePreview.innerHTML = `<b>${ok.length}</b> linha(s) reconhecida(s)`
+    + (erros ? ` · <span style="color:var(--err-tx)">${erros} com divisão impossível</span>` : '')
+    + (ignoradas.length ? `<br><span class="sub">Ignoradas: ${ignoradas.slice(0, 8).map(i => `linha ${i.n} (${escapeHtml(i.motivo)})`).join('; ')}${ignoradas.length > 8 ? '…' : ''}</span>` : '');
+}
+fPaste.addEventListener('input', atualizarPreviewPaste);
+
+document.getElementById('formPaste').addEventListener('submit', e => {
+  e.preventDefault();
+  const { ok } = parseColado(fPaste.value);
+  if (!ok.length) { toast('Nenhuma linha válida para importar.'); return; }
+  const novos = ok.map(x => ({ id: novoId(), ...x }));
+  itens = document.getElementById('fReplace').checked ? novos : itens.concat(novos);
+  salvar(); render(); dlgPaste.close();
+  toast(`${novos.length} item(ns) importado(s).`);
+});
+
+/* ============================ Exportar CSV ============================ */
+
+function exportarCSV() {
+  if (!itens.length) { toast('Não há itens para exportar.'); return; }
+  const num = v => Number.isFinite(v) ? String(v).replace('.', ',') : '';
+  const cel = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cab = ['Código', 'Descrição', 'Quantidade', 'Min', 'Max', 'Nº de lances', 'Distribuição',
+               'Lances menores (qtd)', 'Tamanho menor', 'Lances maiores (qtd)', 'Tamanho maior',
+               'Soma conferida', 'Status', 'Observação', 'Lances individuais'];
+  const linhas = itens.map(it => {
+    const r = calcularLances(it.qtd, it.min, it.max);
+    const st = statusDe(r);
+    const g1 = r.grupos[0] || {}, g2 = r.grupos[1] || {};
+    const individuais = r.grupos.flatMap(g => Array(g.qtd).fill(g.tam)).join(' | ');
+    return [it.codigo, it.descricao, num(it.qtd), num(it.min), num(it.max), r.n || '',
+            r.grupos.length ? distTexto(r) : '', g1.qtd ?? '', num(g1.tam), g2.qtd ?? '', num(g2.tam),
+            r.grupos.length ? num(r.soma) : '', st.label, r.erro, individuais].map(cel).join(';');
+  });
+  const csv = '﻿' + [cab.join(';'), ...linhas].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  a.href = URL.createObjectURL(blob);
+  a.download = `lances-${stamp}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ============================ Eventos gerais ============================ */
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+document.getElementById('btnAdd').addEventListener('click', () => abrirItem());
+document.getElementById('btnPaste').addEventListener('click', () => {
+  fPaste.value = ''; document.getElementById('fReplace').checked = false;
+  atualizarPreviewPaste(); dlgPaste.showModal(); fPaste.focus();
+});
+document.getElementById('btnExport').addEventListener('click', exportarCSV);
+document.getElementById('btnClear').addEventListener('click', () => {
+  if (!itens.length) return;
+  if (confirm(`Remover todos os ${itens.length} item(ns)? Esta ação não pode ser desfeita.`)) {
+    itens = []; salvar(); render(); toast('Todos os itens foram removidos.');
+  }
+});
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+
+document.getElementById('tbody').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('tr').dataset.id;
+  if (btn.dataset.act === 'edit') abrirItem(id);
+  if (btn.dataset.act === 'del') {
+    const it = itens.find(x => x.id === id);
+    if (it && confirm(`Excluir o item ${it.codigo || it.descricao}?`)) {
+      itens = itens.filter(x => x.id !== id); salvar(); render(); toast('Item excluído.');
+    }
+  }
+});
+
+// Sincroniza entre abas abertas
+window.addEventListener('storage', e => { if (e.key === STORAGE_KEY) { carregar(); render(); } });
+
+carregar();
+render();
+</script>
+</body>
+</html>
