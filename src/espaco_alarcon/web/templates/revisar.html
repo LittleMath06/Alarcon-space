@@ -15,6 +15,9 @@
 {% elif msg == "api_erro" %}<p class="aviso erro" role="alert">{{ detalhe }}</p>
 {% elif msg == "desfeito" %}<p class="aviso sucesso" role="status">Decisão desfeita; conciliação automática refeita.</p>{% endif %}
 
+{% if r.cnpj_planilha or r.uf_planilha or r.codigo_planilha %}<p class="dica">Dados da planilha:
+  {% if r.codigo_planilha %}código {{ r.codigo_planilha }} · {% endif %}{% if r.cnpj_planilha %}CNPJ <strong>{{ cnpj_planilha_fmt }}</strong> · {% endif %}{{ r.cidade_planilha or "" }}{% if r.uf_planilha %}/{{ r.uf_planilha }}{% endif %}</p>{% endif %}
+
 {% if r.pessoa_fisica_provavel %}<p class="aviso info">Este nome parece conter o nome de uma pessoa (empresário individual): trate como dado pessoal (LGPD).</p>{% endif %}
 {% if original %}<p class="aviso info">Este nome é duplicado de: <a href="/importacao/revisar/{{ original.id }}">{{ original.nome_original }}</a>.</p>{% endif %}
 {% if duplicados %}<p class="dica">Também aparece na lista como: {% for d in duplicados %}linha {{ d.linha }} ("{{ d.nome_original }}"){% if not loop.last %}, {% endif %}{% endfor %} — unificados.</p>{% endif %}
@@ -22,7 +25,8 @@
 {% if r.status == "confirmado" %}
 <section class="cartao">
   <h2>Associação atual</h2>
-  {% if r.cnpj_basico %}<p><strong>{{ r.razao_social }}</strong> — CNPJ básico {{ r.cnpj_basico }}</p>
+  {% if r.cnpj_basico %}<p><strong>{{ r.razao_social }}</strong> — CNPJ básico {{ r.cnpj_basico }}{% if r.cnpj_planilha and r.decisao == "automatica" %} <span class="suave">(pelo CNPJ da planilha)</span>{% endif %}</p>
+  {% elif r.cnpj_planilha and r.decisao == "automatica" %}<p>CNPJ da planilha: <strong>{{ cnpj_planilha_fmt }}</strong> (fora da base importada; fica na lista de exclusão mesmo assim)</p>
   {% elif r.cnpj_informado %}<p>CNPJ informado: <strong>{{ cnpj_informado_fmt }}</strong> (fora da base importada)</p>
     {% if consulta_api and consulta_api.status == "ok" %}<dl class="dados">{% for k, v in consulta_api.resumo.items() %}<dt>{{ k }}</dt><dd>{{ v or "não informado" }}</dd>{% endfor %}</dl>
       <p class="dica">BrasilAPI, consultado em {{ consulta_api.consultado_em[:10] | data_br }}.</p>
