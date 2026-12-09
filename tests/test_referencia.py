@@ -212,3 +212,138 @@ def test_telas_importacao_e_revisao(cfg, conn):
                files={"arquivo": ("x.exe", io.BytesIO(b"MZ"), "application/octet-stream")})
     assert "erro" in r.headers["location"]
     assert c.get("/empresa/10000001000100").text.count("lista de referência") == 1
+
+
+# ---- planilha exportada do ERP (CNPJ, UF, cidade) ------------------------------------------------
+
+CABECALHO_ERP = ["Cód PN", "Nome PN", "Nome fantasia", "CNPJ/CPF - Padrão", "E-mail", "Estado", "Cidade", "Ativo"]
+
+
+def cnpj_ficticio(basico: str, ordem: str = "0001") -> str:
+    """CNPJ com dígitos verificadores corretos para uma raiz fictícia."""
+    base = basico + ordem
+    valores = [int(c) for c in base]
+    for pesos in ([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]):
+        resto = sum(v * p for v, p in zip(valores, pesos)) % 11
+        valores.append(0 if resto < 2 else 11 - resto)
+    return "".join(map(str, valores))
+
+
+def fmt(cnpj: str) -> str:
+    return f"{cnpj[:2]}.{cnpj[2:5]}.{cnpj[5:8]}/{cnpj[8:12]}-{cnpj[12:]}"
+
+
+def planilha_erp(tmp_path, linhas, aba="cliente já cotados", nome="erp.xlsx"):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = aba
+    ws.append(CABECALHO_ERP)
+    for i, (nome_pn, doc, estado, cidade) in enumerate(linhas, start=1):
+        ws.append([f"C{i:06d}", nome_pn, "", doc, "contato@exemplo.invalid", estado, cidade, "Sim"])
+    wb.save(tmp_path / nome)
+    return tmp_path / nome
+
+
+def linha_de(conn, nome):
+    return conn.execute("SELECT * FROM referencia WHERE nome_original = ?", (nome,)).fetchone()
+
+
+def test_planilha_erp_concilia_pelo_cnpj(cfg, conn, tmp_path):
+    fora = cnpj_ficticio("01234567")
+    arq = planilha_erp(tmp_path, [
+        ("ACME (NOME DIFERENTE NO ERP)", fmt(cnpj_ficticio("10000001")), "São Paulo", "SAO PAULO"),
+        ("ACME FILIAL SUL", fmt(cnpj_ficticio("10000001", "0002")), "Paraná", "CURITIBA"),   # mesma raiz
+        ("OMEGA FICTICIA ENGENHARIA LTDA", fmt(cnpj_ficticio("10000005")), "São Paulo", ""), # homônima resolvida
+        ("EMPRESA FORA DA BASE LTDA", int(fora), "Bahia", "SALVADOR"),                      # número sem zero à esquerda
+        ("JOAO FICTICIO DE SOUZA", "123.456.789-09", "São Paulo", ""),                     # CPF: não guardar
+        ("ZETA FICTICIA PECAS PARA VEICULOS LTDA", fmt(cnpj_ficticio("10000002")), "São Paulo", ""),
+        ("ZETA FICTICIA PECAS P/ VEICULOS", "", "São Paulo", ""),                           # mesmo nome, sem CNPJ
+        ("SIGMA FICTICIA COMERCIO DE MATERIAL ELETRICO LTDA", "11.111.111/1111-11", "São Paulo", ""),  # inválido
+    ])
+    R.importar(conn, cfg.import_dir, arq, "erp.xlsx", "lista do Paulo")
+
+    acme = linha_de(conn, "ACME (NOME DIFERENTE NO ERP)")
+    assert (acme["status"], acme["cnpj_basico"], acme["uf_planilha"]) == ("confirmado", "10000001", "SP")
+    filial = linha_de(conn, "ACME FILIAL SUL")
+    assert filial["status"] == "duplicado" and filial["duplicado_de"] == acme["id"]
+    assert tuple(status_de(conn, "OMEGA FICTICIA ENGENHARIA LTDA")) == ("confirmado", "10000005")
+    fora_base = linha_de(conn, "EMPRESA FORA DA BASE LTDA")
+    assert (fora_base["status"], fora_base["cnpj_basico"], fora_base["cnpj_planilha"]) == ("confirmado", None, fora)
+    excluidas = {x[0] for x in conn.execute("SELECT cnpj_basico FROM referencia_empresa")}
+    assert {"10000001", "10000005", "10000002", "01234567"} <= excluidas
+    assert "10000004" not in excluidas                # a outra homônima continua como lead possível
+
+    pessoa = linha_de(conn, "JOAO FICTICIO DE SOUZA")
+    assert pessoa["cnpj_planilha"] is None and pessoa["pessoa_fisica_provavel"] == 1
+    assert "12345678909" not in " ".join(str(v) for v in dict(pessoa).values())
+
+    sem_cnpj = linha_de(conn, "ZETA FICTICIA PECAS P/ VEICULOS")
+    assert sem_cnpj["status"] == "duplicado"
+    assert sem_cnpj["duplicado_de"] == linha_de(conn, "ZETA FICTICIA PECAS PARA VEICULOS LTDA")["id"]
+    sigma = linha_de(conn, "SIGMA FICTICIA COMERCIO DE MATERIAL ELETRICO LTDA")
+    assert (sigma["cnpj_planilha"], sigma["status"], sigma["cnpj_basico"]) == (None, "confirmado", "10000010")
+
+    erros = conn.execute("SELECT erros FROM referencia_arquivo").fetchone()[0]
+    assert "CPF" in erros and "inválido" in erros
+    rel = R.relatorio(conn)
+    assert rel["pelo_cnpj"] == 4 and rel["fora_da_base"] == 1
+
+
+def test_nomes_iguais_com_cnpjs_diferentes_nao_sao_duplicados(cfg, conn, tmp_path):
+    arq = planilha_erp(tmp_path, [
+        ("OMEGA FICTICIA ENGENHARIA LTDA", fmt(cnpj_ficticio("10000004")), "São Paulo", ""),
+        ("OMEGA FICTICIA ENGENHARIA LTDA", fmt(cnpj_ficticio("10000005")), "São Paulo", ""),
+    ])
+    R.importar(conn, cfg.import_dir, arq, "erp.xlsx", "lista do Paulo")
+    linhas = conn.execute("SELECT status, cnpj_basico FROM referencia ORDER BY linha").fetchall()
+    assert [tuple(l) for l in linhas] == [("confirmado", "10000004"), ("confirmado", "10000005")]
+
+
+def test_uf_desempata_e_rebaixa_conciliacao_por_nome(cfg, conn, tmp_path):
+    conn.execute("UPDATE estabelecimento SET uf = 'RJ' WHERE cnpj_basico = '10000005'")
+    arq = planilha_erp(tmp_path, [
+        ("OMEGA FICTICIA ENGENHARIA LTDA", "", "Rio de Janeiro", ""),
+        ("ACME FICTICIA COMPONENTES ELETRICOS LTDA", "", "Bahia", ""),
+    ])
+    R.importar(conn, cfg.import_dir, arq, "erp.xlsx", "lista do Paulo")
+    assert tuple(status_de(conn, "OMEGA FICTICIA ENGENHARIA LTDA")) == ("confirmado", "10000005")
+    assert status_de(conn, "ACME FICTICIA COMPONENTES ELETRICOS LTDA")["status"] == "provavel"
+
+
+def test_rejeitar_cnpj_da_planilha_sobrevive_a_reimportacao(cfg, conn, tmp_path):
+    linhas = [("ACME FICTICIA COMPONENTES ELETRICOS LTDA", fmt(cnpj_ficticio("10000010")), "São Paulo", "")]
+    R.importar(conn, cfg.import_dir, planilha_erp(tmp_path, linhas), "erp.xlsx", "lista do Paulo")
+    ref_id = linha_de(conn, linhas[0][0])["id"]
+    assert status_de(conn, linhas[0][0])["cnpj_basico"] == "10000010"
+    R.rejeitar(conn, ref_id, "10000010")
+    assert tuple(status_de(conn, linhas[0][0])) == ("confirmado", "10000001")   # volta a valer o nome
+    R.importar(conn, cfg.import_dir, planilha_erp(tmp_path, linhas), "erp.xlsx", "lista do Paulo")
+    assert tuple(status_de(conn, linhas[0][0])) == ("confirmado", "10000001")
+    assert "10000010" not in {x[0] for x in conn.execute("SELECT cnpj_basico FROM referencia_empresa")}
+
+
+def test_relatorio_aponta_lead_que_ja_e_cliente(cfg, conn, tmp_path):
+    from espaco_alarcon.domain import leads
+    leads.salvar(conn, "10000001000100")
+    leads.salvar(conn, "10000004000100")
+    arq = planilha_erp(tmp_path, [("ACME", fmt(cnpj_ficticio("10000001")), "São Paulo", "")])
+    R.importar(conn, cfg.import_dir, arq, "erp.xlsx", "lista do Paulo")
+    assert [l["cnpj"] for l in R.relatorio(conn)["leads_ja_clientes"]] == ["10000001000100"]
+
+
+def test_tela_importa_planilha_erp(cfg, conn, tmp_path):
+    from espaco_alarcon.domain import leads
+    leads.salvar(conn, "10000001000100")
+    c = novo_cliente(cfg)
+    criar_usuario(c)
+    fazer_login(c)
+    token = csrf(c.get("/importacao").text)
+    arq = planilha_erp(tmp_path, [("ACME", fmt(cnpj_ficticio("10000001")), "São Paulo", "SAO PAULO"),
+                                  ("CLIENTE PESSOA", "123.456.789-09", "Bahia", "")])
+    r = c.post("/importacao/enviar", data={"csrf_token": token, "origem": "lista do Paulo"},
+               files={"arquivo": ("CLIENTES JÁ COTADOS.xlsx", io.BytesIO(arq.read_bytes()), "application/octet-stream")})
+    assert r.headers["location"].endswith("importado")
+    pagina = c.get("/importacao?status=todos").text
+    assert "Identificados pelo CNPJ da planilha" in pagina and "já estão na lista de referência" in pagina
+    ref_id = linha_de(conn, "ACME")["id"]
+    assert "pelo CNPJ da planilha" in c.get(f"/importacao/revisar/{ref_id}").text

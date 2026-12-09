@@ -9,7 +9,10 @@
 
 <section class="cartao">
   <h2>Importar arquivo</h2>
-  <p class="dica">Aceita <strong>.txt</strong> (um nome por linha) ou <strong>.xlsx</strong> (aba "Planilha1", coluna "Cliente que já tiveram cotação").
+  <p class="dica">Aceita <strong>.txt</strong> (um nome por linha) ou <strong>.xlsx</strong>: a exportação de clientes do ERP
+    (colunas "Nome PN", "CNPJ/CPF - Padrão", "Estado", "Cidade") ou a planilha antiga (coluna "Cliente que já tiveram cotação").
+    Com o <strong>CNPJ</strong>, a empresa é identificada com exatidão, matriz e filiais contam como um cliente só, e
+    UF/cidade ajudam a desempatar os nomes sem CNPJ. CPF de pessoa física não é guardado.
     O arquivo original nunca é alterado: o sistema guarda uma cópia na pasta de dados. Importar de novo substitui a lista
     da mesma origem e <strong>mantém as decisões que você já tomou</strong>.</p>
   <form method="post" action="/importacao/enviar" enctype="multipart/form-data" class="formulario linha-form">
@@ -47,11 +50,19 @@
     {% for chave, nome in status_nomes.items() %}<dt>{{ nome }}</dt><dd>{{ rel.por_status.get(chave, 0) }}</dd>{% endfor %}
     <dt>Decisões manuais</dt><dd>{{ rel.manuais }}</dd>
     <dt>Com provável nome de pessoa</dt><dd>{{ rel.pessoa_fisica }} <span class="suave">(tratados como dado pessoal)</span></dd>
-    <dt>CNPJ informado fora da base filtrada</dt><dd>{{ rel.fora_da_base }}</dd>
+    <dt>Identificados pelo CNPJ da planilha</dt><dd>{{ rel.pelo_cnpj }}</dd>
+    {% if rel.conferir_nome %}<dt>CNPJ da planilha com nome bem diferente na Receita</dt><dd>{{ rel.conferir_nome }} <span class="suave">(nota baixa na lista abaixo: vale conferir o cadastro no ERP)</span></dd>{% endif %}
+    <dt>CNPJ fora da base filtrada</dt><dd>{{ rel.fora_da_base }} <span class="suave">(excluídos dos leads mesmo assim)</span></dd>
     <dt>Empresas excluídas dos leads novos</dt><dd>{{ rel.empresas_excluidas }}</dd>
     {% for a in rel.arquivos %}<dt>Arquivo ({{ a.origem }})</dt><dd>{{ a.nome_arquivo }} · {{ a.linhas }} linhas · {{ a.codificacao }} · {{ a.importado_em }}
       {% for e in a.erros %}<br><span class="texto-erro">{{ e }}</span>{% endfor %}</dd>{% endfor %}
   </dl>
+  {% if rel.leads_ja_clientes %}
+  <div class="aviso info"><strong>{{ rel.leads_ja_clientes | length }} lead(s) no pipeline já estão na lista de referência</strong>
+    (já atendidos/cotados). Confira para não abordar o mesmo cliente duas vezes:
+    <ul>{% for l in rel.leads_ja_clientes[:20] %}<li><a href="/empresa/{{ l.cnpj }}">{{ l.razao_social or l.cnpj }}</a> — {{ l.etapa }}</li>{% endfor %}</ul>
+    {% if rel.leads_ja_clientes | length > 20 %}<p class="suave">e mais {{ rel.leads_ja_clientes | length - 20 }}.</p>{% endif %}</div>
+  {% endif %}
   <p class="dica">A conciliação só encontra empresas que estão na base importada (CNAEs e UFs do filtro). Para nomes
     não encontrados, informe o CNPJ manualmente na revisão.</p>
   <form method="post" action="/importacao/reconciliar"><input type="hidden" name="csrf_token" value="{{ sessao.csrf_token }}">
@@ -67,14 +78,15 @@
   </nav>
   {% if not linhas %}<p class="vazio-texto">Nada nesta categoria.</p>{% else %}
   <table class="tabela">
-    <thead><tr><th>Linha</th><th>Nome na lista</th><th>Situação</th><th>Empresa associada</th><th class="num">Nota</th><th></th></tr></thead>
+    <thead><tr><th>Linha</th><th>Nome na lista</th><th>Situação</th><th>Empresa associada</th><th>Identificação</th><th class="num">Nota</th><th></th></tr></thead>
     <tbody>
     {% for l in linhas %}
       <tr><td>{{ l.linha }}</td>
         <td>{{ l.nome_original }}{% if l.pessoa_fisica_provavel %} <span class="etiqueta" title="Provável nome de pessoa: dado pessoal">pessoa</span>{% endif %}</td>
         <td><span class="etiqueta {{ 'ok' if l.status == 'confirmado' else ('erro' if l.status == 'nao_encontrado' else 'andamento') }}">{{ status_nomes[l.status] }}</span>
           {% if l.decisao == "manual" %}<br><span class="suave">decisão manual</span>{% endif %}</td>
-        <td>{% if l.razao_social %}{{ l.razao_social }}{% elif l.cnpj_informado %}CNPJ informado (fora da base){% else %}<span class="suave">—</span>{% endif %}</td>
+        <td>{% if l.razao_social %}{{ l.razao_social }}{% elif l.cnpj_informado %}CNPJ informado (fora da base){% elif l.cnpj_planilha and l.status == "confirmado" %}CNPJ da planilha (fora da base){% else %}<span class="suave">—</span>{% endif %}</td>
+        <td>{% if l.cnpj_planilha %}<span class="etiqueta ok">CNPJ</span>{% else %}<span class="suave">nome{% if l.uf_planilha %} + {{ l.uf_planilha }}{% endif %}</span>{% endif %}</td>
         <td class="num">{{ l.melhor_score | round(0) | int if l.melhor_score is not none else "—" }}</td>
         <td>{% if l.status != "duplicado" %}<a href="/importacao/revisar/{{ l.id }}" class="botao secundario pequeno">Revisar</a>{% else %}<a href="/importacao/revisar/{{ l.duplicado_de }}" class="suave">ver original</a>{% endif %}</td></tr>
     {% endfor %}

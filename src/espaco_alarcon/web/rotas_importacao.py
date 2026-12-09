@@ -137,6 +137,7 @@ def registrar_rotas(app: FastAPI, web) -> None:
             "ativo": "importacao", "sessao": sessao, "r": r, "candidatos": candidatos, "status_nomes": STATUS,
             "msg": msg, "duplicados": duplicados, "original": original,
             "cnpj_informado_fmt": formatar_cnpj(r["cnpj_informado"]) if r["cnpj_informado"] else "",
+            "cnpj_planilha_fmt": formatar_cnpj(r["cnpj_planilha"]) if r["cnpj_planilha"] else "",
             "consulta_api": _consulta_api(conn, r["cnpj_informado"]),
             "detalhe": request.query_params.get("detalhe", ""),
         })

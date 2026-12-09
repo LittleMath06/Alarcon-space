@@ -27,6 +27,24 @@ from espaco_alarcon.db import transacao
 ORIGENS = ("lista do Paulo", "apresentação")
 COLUNA_PLANILHA = "Cliente que já tiveram cotação"
 ABA_PLANILHA = "Planilha1"
+# Cabeçalhos aceitos em cada campo (comparados sem acento/caixa). O primeiro de "nome" é o formato antigo;
+# os demais cobrem a exportação de clientes do ERP (ex.: "Nome PN", "CNPJ/CPF - Padrão", "Estado", "Cidade").
+COLUNAS = {
+    "nome": (COLUNA_PLANILHA, "Nome PN", "Razão social", "Nome do cliente", "Cliente", "Empresa"),
+    "fantasia": ("Nome fantasia",),
+    "documento": ("CNPJ/CPF - Padrão", "CNPJ/CPF", "CPF/CNPJ", "CNPJ"),
+    "uf": ("Estado", "UF"),
+    "cidade": ("Cidade", "Município"),
+    "codigo": ("Cód PN", "Código PN", "Código do cliente"),
+}
+UFS = {
+    "ACRE": "AC", "ALAGOAS": "AL", "AMAPA": "AP", "AMAZONAS": "AM", "BAHIA": "BA", "CEARA": "CE",
+    "DISTRITO FEDERAL": "DF", "ESPIRITO SANTO": "ES", "GOIAS": "GO", "MARANHAO": "MA", "MATO GROSSO": "MT",
+    "MATO GROSSO DO SUL": "MS", "MINAS GERAIS": "MG", "PARA": "PA", "PARAIBA": "PB", "PARANA": "PR",
+    "PERNAMBUCO": "PE", "PIAUI": "PI", "RIO DE JANEIRO": "RJ", "RIO GRANDE DO NORTE": "RN",
+    "RIO GRANDE DO SUL": "RS", "RONDONIA": "RO", "RORAIMA": "RR", "SANTA CATARINA": "SC", "SAO PAULO": "SP",
+    "SERGIPE": "SE", "TOCANTINS": "TO",
+}
 TAMANHO_MAXIMO = 5 * 1024 * 1024
 
 # Limiares da conciliação (pontuação 0–100). Escolhidos para errar para o lado da revisão manual.
@@ -152,10 +170,26 @@ def validar_cnpj(cnpj: str) -> bool:
 # ---- leitura dos arquivos ------------------------------------------------------------------------
 
 @dataclass
+class Registro:
+    linha: int
+    nome: str
+    cnpj: str | None = None          # 14 caracteres, validado; CPF nunca é guardado
+    uf: str | None = None
+    cidade: str | None = None
+    fantasia: str | None = None
+    codigo: str | None = None
+    cpf: bool = False                # o documento era um CPF (pessoa física)
+
+
+@dataclass
 class Leitura:
-    nomes: list[tuple[int, str]]      # (linha, nome original)
+    registros: list[Registro]
     codificacao: str
     erros: list[str]
+
+    @property
+    def nomes(self) -> list[tuple[int, str]]:
+        return [(r.linha, r.nome) for r in self.registros]
 
 
 class ArquivoInvalido(ValueError):
@@ -172,10 +206,44 @@ def ler_txt(caminho: Path) -> Leitura:
     except UnicodeDecodeError:
         texto, cod = bruto.decode("cp1252", errors="replace"), "cp1252"
         erros.append("Arquivo não estava em UTF-8; lido como Windows-1252 (Latin-1). Confira os acentos.")
-    nomes = [(i, l.strip()) for i, l in enumerate(texto.splitlines(), start=1) if l.strip()]
+    registros = [Registro(i, l.strip()) for i, l in enumerate(texto.splitlines(), start=1) if l.strip()]
     if "�" in texto:
         erros.append("Há caracteres ilegíveis no arquivo.")
-    return Leitura(nomes, cod, erros)
+    return Leitura(registros, cod, erros)
+
+
+def _chave_coluna(titulo: str) -> str:
+    return re.sub(r"\s+", " ", sem_acentos(titulo)).strip()
+
+
+def _mapear_colunas(titulos: list[str]) -> dict[str, int]:
+    chaves = [_chave_coluna(t) for t in titulos]
+    mapa: dict[str, int] = {}
+    for campo, aceitos in COLUNAS.items():
+        for aceito in aceitos:
+            alvo = _chave_coluna(aceito)
+            if alvo in chaves and chaves.index(alvo) not in mapa.values():
+                mapa[campo] = chaves.index(alvo)
+                break
+    return mapa
+
+
+def sigla_uf(valor: str | None) -> str | None:
+    if not valor:
+        return None
+    t = _chave_coluna(str(valor))
+    if t in UFS.values():
+        return t
+    return UFS.get(t)
+
+
+def _texto(valor) -> str | None:
+    if valor is None:
+        return None
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)                     # CNPJ/código gravado como número no Excel
+    t = str(valor).strip()
+    return t or None
 
 
 def ler_xlsx(caminho: Path) -> Leitura:
@@ -188,29 +256,58 @@ def ler_xlsx(caminho: Path) -> Leitura:
         raise ArquivoInvalido("Não foi possível abrir a planilha: o arquivo não é um .xlsx válido.") from exc
     erros: list[str] = []
     try:
-        if ABA_PLANILHA in wb.sheetnames:
-            ws = wb[ABA_PLANILHA]
-        else:
-            ws = wb.worksheets[0]
-            erros.append(f"Aba '{ABA_PLANILHA}' não encontrada; usada a aba '{ws.title}'.")
-        linhas = ws.iter_rows(values_only=True)
-        cabecalho = next(linhas, None)
-        if not cabecalho:
-            raise ArquivoInvalido("A planilha está vazia.")
-        titulos = [str(c).strip() if c is not None else "" for c in cabecalho]
-        alvo = sem_acentos(COLUNA_PLANILHA).strip()
-        coluna = next((i for i, t in enumerate(titulos) if sem_acentos(t).strip() == alvo), None)
-        if coluna is None:
-            raise ArquivoInvalido(f"Coluna '{COLUNA_PLANILHA}' não encontrada. Colunas na planilha: "
-                                  + ", ".join(t for t in titulos if t))
-        nomes = []
-        for n, linha in enumerate(linhas, start=2):
-            valor = linha[coluna] if coluna < len(linha) else None
-            if valor is not None and str(valor).strip():
-                nomes.append((n, str(valor).strip()))
+        # "Planilha1" primeiro (formato antigo); senão, a primeira aba com uma coluna de nome reconhecida.
+        abas = sorted(wb.worksheets, key=lambda w: w.title != ABA_PLANILHA)
+        ws, mapa, vistos = None, {}, []
+        for aba in abas:
+            cabecalho = next(aba.iter_rows(values_only=True, max_row=1), None)
+            titulos = [str(c).strip() if c is not None else "" for c in (cabecalho or ())]
+            vistos.append(titulos)
+            mapa = _mapear_colunas(titulos)
+            if "nome" in mapa:
+                ws = aba
+                break
+        if ws is None:
+            if not any(any(t for t in v) for v in vistos):
+                raise ArquivoInvalido("A planilha está vazia.")
+            aceitas = ", ".join(f"'{c}'" for c in COLUNAS["nome"])
+            raise ArquivoInvalido(f"Coluna com o nome do cliente não encontrada (aceitas: {aceitas}). "
+                                  "Colunas na planilha: " + ", ".join(t for t in vistos[0] if t))
+        def campo(linha, nome):
+            i = mapa.get(nome)
+            return _texto(linha[i]) if i is not None and i < len(linha) else None
+
+        registros: list[Registro] = []
+        cpfs = invalidos = sem_documento = 0
+        for n, linha in enumerate(ws.iter_rows(values_only=True, min_row=2), start=2):
+            nome = campo(linha, "nome")
+            if not nome:
+                continue
+            r = Registro(n, nome, uf=sigla_uf(campo(linha, "uf")), cidade=campo(linha, "cidade"),
+                         fantasia=campo(linha, "fantasia"), codigo=campo(linha, "codigo"))
+            if "documento" in mapa:
+                doc = re.sub(r"[^0-9A-Za-z]", "", campo(linha, "documento") or "").upper()
+                if not doc:
+                    sem_documento += 1
+                elif len(doc) == 11 and doc.isdigit():
+                    r.cpf, cpfs = True, cpfs + 1           # CPF: não é guardado
+                elif len(doc) <= 14 and doc.isdigit() and validar_cnpj(doc.zfill(14)):
+                    r.cnpj = doc.zfill(14)                 # Excel costuma comer os zeros à esquerda
+                else:
+                    invalidos += 1
+            registros.append(r)
+        if "documento" in mapa:
+            com_cnpj = sum(1 for r in registros if r.cnpj)
+            erros.append(f"{com_cnpj} linhas com CNPJ válido: identificadas pelo CNPJ, sem depender do nome.")
+            if cpfs:
+                erros.append(f"{cpfs} linhas com CPF (pessoa física): o CPF não é guardado; conciliadas pelo nome.")
+            if invalidos:
+                erros.append(f"{invalidos} linhas com CNPJ inválido (dígitos não conferem): conciliadas pelo nome.")
+            if sem_documento:
+                erros.append(f"{sem_documento} linhas sem CNPJ/CPF: conciliadas pelo nome.")
     finally:
         wb.close()
-    return Leitura(nomes, "xlsx", erros)
+    return Leitura(registros, "xlsx", erros)
 
 
 def ler_arquivo(caminho: Path) -> Leitura:
@@ -223,7 +320,7 @@ def ler_arquivo(caminho: Path) -> Leitura:
         leitura = ler_xlsx(caminho)
     else:
         raise ArquivoInvalido("Formato não aceito. Use .txt (um nome por linha) ou .xlsx.")
-    if not leitura.nomes:
+    if not leitura.registros:
         raise ArquivoInvalido("Nenhum nome encontrado no arquivo.")
     return leitura
 
@@ -237,7 +334,11 @@ def _nome_seguro(nome: str) -> str:
 
 def importar(conn: sqlite3.Connection, pasta_import: Path, arquivo: Path, nome_original: str, origem: str) -> int:
     """Copia o arquivo para DATA_DIR/import/copias, lê, substitui a lista anterior da mesma origem
-    (preservando decisões manuais pelo nome normalizado) e concilia. Retorna o id do arquivo importado."""
+    (preservando decisões manuais) e concilia. Retorna o id do arquivo importado.
+
+    Duplicidade: linhas com CNPJ são agrupadas pela raiz do CNPJ (matriz e filiais = mesma empresa); linhas sem
+    CNPJ, pelo nome normalizado. Uma linha sem CNPJ cujo nome é o de uma única empresa com CNPJ na lista vira
+    duplicada dela. Nomes iguais com CNPJs de raízes diferentes são empresas diferentes e ficam separados."""
     if origem not in ORIGENS:
         raise ValueError("Origem inválida.")
     leitura = ler_arquivo(arquivo)
@@ -248,33 +349,60 @@ def importar(conn: sqlite3.Connection, pasta_import: Path, arquivo: Path, nome_o
     sha = hashlib.sha256(destino.read_bytes()).hexdigest()
 
     with transacao(conn):
-        manuais = {r["nome_normalizado"]: dict(r) for r in conn.execute(
-            "SELECT nome_normalizado, status, cnpj_basico, cnpj_informado, observacao, revisado_em FROM referencia "
-            "WHERE origem = ? AND decisao = 'manual'", (origem,))}
+        # Decisão manual tomada numa linha com CNPJ vale para a mesma raiz; numa linha sem CNPJ, para o mesmo nome.
+        manuais: dict[tuple[str, str], dict] = {}
+        for r in conn.execute(
+                "SELECT nome_normalizado, cnpj_planilha, status, cnpj_basico, cnpj_informado, observacao, revisado_em "
+                "FROM referencia WHERE origem = ? AND decisao = 'manual'", (origem,)):
+            chave = ("c", r["cnpj_planilha"][:8]) if r["cnpj_planilha"] else ("n", r["nome_normalizado"])
+            manuais[chave] = dict(r)
+        rejeitadas = {(r[0], r[1]) for r in conn.execute("SELECT nome_normalizado, cnpj_basico FROM referencia_rejeitada")}
         conn.execute("DELETE FROM referencia WHERE origem = ?", (origem,))
         cur = conn.execute(
             "INSERT INTO referencia_arquivo (nome_arquivo, copia, origem, sha256, codificacao, linhas, erros) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (_nome_seguro(nome_original), str(destino), origem, sha, leitura.codificacao, len(leitura.nomes),
+            (_nome_seguro(nome_original), str(destino), origem, sha, leitura.codificacao, len(leitura.registros),
              json.dumps(leitura.erros, ensure_ascii=False)))
         arquivo_id = int(cur.lastrowid)
-        primeiro: dict[str, int] = {}
-        for linha, nome in leitura.nomes:
-            norm = normalizar(nome)
+
+        itens = []
+        for reg in leitura.registros:
+            norm = normalizar(reg.nome)
             if not norm:
                 continue
-            dup = primeiro.get(norm)
-            manual = manuais.get(norm) if dup is None else None
+            cnpj = reg.cnpj
+            if cnpj and (norm, cnpj[:8]) in rejeitadas:
+                cnpj = None        # o usuário já disse que este CNPJ não é desta empresa
+            itens.append((reg, norm, cnpj))
+        raizes_por_nome: dict[str, set[str]] = {}
+        for _, norm, cnpj in itens:
+            if cnpj:
+                raizes_por_nome.setdefault(norm, set()).add(cnpj[:8])
+
+        primeiro: dict[str, int] = {}          # chave de duplicidade -> id da primeira linha
+        # Linhas com CNPJ primeiro, para que as sem CNPJ possam apontar para elas.
+        for reg, norm, cnpj in sorted(itens, key=lambda x: (x[2] is None, x[0].linha)):
+            if cnpj:
+                chave = "c:" + cnpj[:8]
+            else:
+                raizes = raizes_por_nome.get(norm, set())
+                chave = "c:" + next(iter(raizes)) if len(raizes) == 1 else "n:" + norm
+            dup = primeiro.get(chave)
+            manual = None
+            if dup is None:
+                manual = manuais.get(("c", cnpj[:8]) if cnpj else ("n", norm))
             cur = conn.execute(
                 "INSERT INTO referencia (arquivo_id, linha, nome_original, nome_normalizado, origem, status, "
-                "duplicado_de, cnpj_basico, cnpj_informado, decisao, pessoa_fisica_provavel, observacao, revisado_em) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (arquivo_id, linha, nome, norm, origem,
+                "duplicado_de, cnpj_basico, cnpj_informado, decisao, pessoa_fisica_provavel, observacao, revisado_em, "
+                "cnpj_planilha, uf_planilha, cidade_planilha, fantasia_planilha, codigo_planilha) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (arquivo_id, reg.linha, reg.nome, norm, origem,
                  "duplicado" if dup else (manual["status"] if manual else "nao_encontrado"), dup,
                  manual["cnpj_basico"] if manual else None, manual["cnpj_informado"] if manual else None,
-                 "manual" if manual else "automatica", 1 if parece_pessoa(nome) else 0,
-                 manual["observacao"] if manual else None, manual["revisado_em"] if manual else None))
-            primeiro.setdefault(norm, int(cur.lastrowid))
+                 "manual" if manual else "automatica", 1 if (reg.cpf or parece_pessoa(reg.nome)) else 0,
+                 manual["observacao"] if manual else None, manual["revisado_em"] if manual else None,
+                 cnpj, reg.uf, reg.cidade, reg.fantasia, reg.codigo))
+            primeiro.setdefault(chave, int(cur.lastrowid))
     conciliar(conn)
     _indice_desatualizado(conn)
     return arquivo_id
@@ -307,16 +435,23 @@ def candidatos(conn: sqlite3.Connection, nome: str, limite: int = 300) -> dict[s
     resultado: dict[str, dict] = {}
     marcadores = ",".join("?" * len(cnpjs))
     for r in conn.execute(
-            "SELECT e.cnpj_basico, p.razao_social, e.nome_fantasia FROM estabelecimento e "
-            f"JOIN empresa p ON p.cnpj_basico = e.cnpj_basico WHERE e.cnpj IN ({marcadores})", cnpjs):
+            "SELECT e.cnpj_basico, p.razao_social, e.nome_fantasia, e.uf, m.descricao AS cidade "
+            "FROM estabelecimento e JOIN empresa p ON p.cnpj_basico = e.cnpj_basico "
+            f"LEFT JOIN municipio m ON m.codigo = e.municipio WHERE e.cnpj IN ({marcadores})", cnpjs):
+        atual = resultado.get(r["cnpj_basico"])
         for campo, texto in (("razao_social", r["razao_social"]), ("nome_fantasia", r["nome_fantasia"])):
             if not texto:
                 continue
             score = pontuar(alvo, normalizar(texto))
-            atual = resultado.get(r["cnpj_basico"])
             if atual is None or score > atual["score"]:
-                resultado[r["cnpj_basico"]] = {"cnpj_basico": r["cnpj_basico"], "score": score, "campo": campo,
-                                               "nome": texto}
+                atual = resultado[r["cnpj_basico"]] = {
+                    "cnpj_basico": r["cnpj_basico"], "score": score, "campo": campo, "nome": texto,
+                    "ufs": set(atual["ufs"]) if atual else set(), "cidades": set(atual["cidades"]) if atual else set()}
+        if atual is not None:
+            if r["uf"]:
+                atual["ufs"].add(r["uf"])
+            if r["cidade"]:
+                atual["cidades"].add(_chave_coluna(r["cidade"]))
     return resultado
 
 
@@ -362,20 +497,71 @@ def classificar(lista: list[dict]) -> str:
     return "confirmado" if melhor >= CONFIRMA else "provavel"
 
 
+def por_local(lista: list[dict], uf: str | None, cidade: str | None) -> tuple[str, list[dict]]:
+    """Classifica pelo nome e usa UF/cidade da planilha como desempate. Nunca promove por local sozinho:
+    só resolve empates entre nomes plausíveis e rebaixa para revisão um nome achado só em outra UF."""
+    status = classificar(lista)
+    if not uf or not lista:
+        return status, lista
+    cidade = _chave_coluna(cidade) if cidade else None
+
+    def no_local(c: dict) -> bool:
+        return uf in c.get("ufs", ()) and (not cidade or not c.get("cidades") or cidade in c["cidades"])
+
+    if status == "ambiguo":
+        for filtro in (no_local, lambda c: uf in c.get("ufs", ())):
+            locais = [c for c in lista if filtro(c)]
+            if locais:
+                novo = classificar(locais)
+                if novo in ("confirmado", "provavel"):
+                    return novo, locais + [c for c in lista if c not in locais]
+    elif status == "confirmado" and lista[0].get("ufs") and uf not in lista[0]["ufs"]:
+        return "provavel", lista       # mesmo nome, mas a empresa da base não tem estabelecimento nessa UF
+    return status, lista
+
+
+def _pela_planilha(conn: sqlite3.Connection, ref: sqlite3.Row) -> dict | None:
+    """Empresa da base com a raiz do CNPJ da planilha, pontuada contra o nome da lista (para conferência)."""
+    basico = ref["cnpj_planilha"][:8]
+    alvo = normalizar(ref["nome_original"])
+    melhor = None
+    for r in conn.execute(
+            "SELECT p.razao_social, e.nome_fantasia FROM empresa p LEFT JOIN estabelecimento e "
+            "ON e.cnpj_basico = p.cnpj_basico WHERE p.cnpj_basico = ?", (basico,)):
+        for campo, texto in (("razao_social", r["razao_social"]), ("nome_fantasia", r["nome_fantasia"])):
+            if texto:
+                score = pontuar(alvo, normalizar(texto))
+                if melhor is None or score > melhor["score"]:
+                    melhor = {"cnpj_basico": basico, "score": score, "campo": campo, "nome": texto}
+    return melhor
+
+
 def conciliar(conn: sqlite3.Connection, ids: list[int] | None = None) -> None:
-    """Recalcula candidatos e status das referências automáticas (não mexe em decisões manuais)."""
-    sql = "SELECT id, nome_original, nome_normalizado FROM referencia WHERE status != 'duplicado'"
+    """Recalcula candidatos e status das referências automáticas (não mexe em decisões manuais).
+
+    Linha com CNPJ da planilha: confirmada pelo CNPJ (identificação exata), esteja a empresa na base ou não.
+    Linha sem CNPJ: conciliação pelo nome, com UF/cidade da planilha como desempate."""
+    sql = ("SELECT id, nome_original, nome_normalizado, cnpj_planilha, uf_planilha, cidade_planilha "
+           "FROM referencia WHERE status != 'duplicado'")
     params: list = []
     if ids:
         sql += f" AND id IN ({','.join('?' * len(ids))})"
         params = list(ids)
     refs = conn.execute(sql, params).fetchall()
     for ref in refs:
-        rejeitados = {r[0] for r in conn.execute(
-            "SELECT cnpj_basico FROM referencia_rejeitada WHERE nome_normalizado = ?", (ref["nome_normalizado"],))}
-        lista = sorted((c for c in candidatos(conn, ref["nome_original"]).values()
-                        if c["cnpj_basico"] not in rejeitados), key=lambda c: -c["score"])
-        guardar = [c for c in lista if c["score"] >= CANDIDATO_MINIMO][:10]
+        if ref["cnpj_planilha"]:
+            na_base = _pela_planilha(conn, ref)
+            lista = [na_base] if na_base else []
+            status = "confirmado"
+            basico = na_base["cnpj_basico"] if na_base else None
+        else:
+            rejeitados = {r[0] for r in conn.execute(
+                "SELECT cnpj_basico FROM referencia_rejeitada WHERE nome_normalizado = ?", (ref["nome_normalizado"],))}
+            lista = sorted((c for c in candidatos(conn, ref["nome_original"]).values()
+                            if c["cnpj_basico"] not in rejeitados), key=lambda c: -c["score"])
+            status, lista = por_local(lista, ref["uf_planilha"], ref["cidade_planilha"])
+            basico = lista[0]["cnpj_basico"] if status == "confirmado" else None
+        guardar = [c for c in lista if c["score"] >= CANDIDATO_MINIMO or ref["cnpj_planilha"]][:10]
         with transacao(conn):
             conn.execute("DELETE FROM referencia_candidato WHERE referencia_id = ?", (ref["id"],))
             conn.executemany(
@@ -383,10 +569,8 @@ def conciliar(conn: sqlite3.Connection, ids: list[int] | None = None) -> None:
                 [(ref["id"], c["cnpj_basico"], c["score"], c["campo"], c["nome"]) for c in guardar])
             decisao = conn.execute("SELECT decisao FROM referencia WHERE id = ?", (ref["id"],)).fetchone()[0]
             if decisao == "automatica":
-                status = classificar(lista)
                 conn.execute("UPDATE referencia SET status = ?, cnpj_basico = ?, melhor_score = ? WHERE id = ?",
-                             (status, lista[0]["cnpj_basico"] if status == "confirmado" else None,
-                              lista[0]["score"] if lista else None, ref["id"]))
+                             (status, basico, lista[0]["score"] if lista else None, ref["id"]))
             else:
                 conn.execute("UPDATE referencia SET melhor_score = ? WHERE id = ?",
                              (lista[0]["score"] if lista else None, ref["id"]))
@@ -421,6 +605,9 @@ def rejeitar(conn: sqlite3.Connection, ref_id: int, cnpj_basico: str) -> None:
                      (ref["nome_normalizado"], cnpj_basico))
         if ref["cnpj_basico"] == cnpj_basico:
             conn.execute("UPDATE referencia SET cnpj_basico = NULL, decisao = 'automatica' WHERE id = ?", (ref_id,))
+        # Se era o CNPJ vindo da planilha, deixa de usá-lo (volta para a conciliação pelo nome).
+        conn.execute("UPDATE referencia SET cnpj_planilha = NULL WHERE id = ? AND substr(cnpj_planilha, 1, 8) = ?",
+                     (ref_id, cnpj_basico))
     conciliar(conn, [ref_id])
     _indice_desatualizado(conn)
 
@@ -478,8 +665,17 @@ def relatorio(conn: sqlite3.Connection) -> dict:
         "manuais": conn.execute("SELECT COUNT(*) FROM referencia WHERE decisao = 'manual'").fetchone()[0],
         "pessoa_fisica": conn.execute("SELECT COUNT(*) FROM referencia WHERE pessoa_fisica_provavel = 1 "
                                       "AND status != 'duplicado'").fetchone()[0],
-        "fora_da_base": conn.execute("SELECT COUNT(*) FROM referencia WHERE cnpj_informado IS NOT NULL "
-                                     "AND cnpj_basico IS NULL").fetchone()[0],
+        "fora_da_base": conn.execute("SELECT COUNT(*) FROM referencia WHERE status = 'confirmado' "
+                                     "AND cnpj_basico IS NULL AND (cnpj_informado IS NOT NULL OR "
+                                     "(cnpj_planilha IS NOT NULL AND decisao = 'automatica'))").fetchone()[0],
+        "pelo_cnpj": conn.execute("SELECT COUNT(*) FROM referencia WHERE cnpj_planilha IS NOT NULL "
+                                  "AND status != 'duplicado'").fetchone()[0],
+        "conferir_nome": conn.execute("SELECT COUNT(*) FROM referencia WHERE cnpj_planilha IS NOT NULL "
+                                      "AND decisao = 'automatica' AND melhor_score < ?", (CANDIDATO_MINIMO,)).fetchone()[0],
+        "leads_ja_clientes": [dict(r) for r in conn.execute(
+            "SELECT l.id, l.cnpj, p.razao_social, t.nome AS etapa FROM lead l JOIN etapa t ON t.id = l.etapa_id "
+            "LEFT JOIN empresa p ON p.cnpj_basico = l.cnpj_basico WHERE l.descartado = 0 AND t.cliente = 0 "
+            "AND l.cnpj_basico IN (SELECT cnpj_basico FROM referencia_empresa) ORDER BY p.razao_social")],
         "empresas_excluidas": conn.execute("SELECT COUNT(*) FROM referencia_empresa").fetchone()[0],
         "arquivos": arquivos,
     }

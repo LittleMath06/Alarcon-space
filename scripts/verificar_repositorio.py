@@ -1,7 +1,7 @@
 """Varredura antes de commit/push (seção 13 do prompt).
 
 Procura, nas linhas ADICIONADAS do diff staged (ou de um intervalo de commits):
-- nomes da lista de referência (DATA_DIR/import/*.txt), após normalização;
+- nomes da lista de referência (DATA_DIR/import, .txt e .xlsx, inclusive cópias), após normalização;
 - padrões de segredos;
 - arquivos proibidos (data/, bancos, planilhas, .env).
 
@@ -44,19 +44,50 @@ def nucleo(nome: str) -> str:
     return " ".join(partes)
 
 
+def _nomes_xlsx(arq: Path) -> list[str]:
+    """Nomes (e nomes fantasia) de uma planilha, com o mesmo leitor da importação."""
+    try:
+        sys.path.insert(0, str(RAIZ / "src"))
+        from espaco_alarcon.domain.referencia import ArquivoInvalido, ler_xlsx
+    except ImportError:
+        print(f"AVISO: dependências do projeto ausentes; planilha {arq.name} não verificada.")
+        return []
+    try:
+        return [n for r in ler_xlsx(arq).registros for n in (r.nome, r.fantasia) if n]
+    except ArquivoInvalido:
+        return []
+
+
+def _nomes_publicos() -> set[str]:
+    """Nomes de estados: públicos e usados no código (tabela de UFs); um cliente chamado só assim não é bloqueado."""
+    try:
+        sys.path.insert(0, str(RAIZ / "src"))
+        from espaco_alarcon.domain.referencia import UFS
+    except ImportError:
+        return set()
+    return {nucleo(n) for n in UFS}
+
+
 def carregar_nomes(pasta_import: Path) -> set[str]:
     nomes: set[str] = set()
-    for arq in sorted(pasta_import.glob("*.txt")):
-        bruto = arq.read_bytes()
-        try:
-            texto = bruto.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            texto = bruto.decode("cp1252", errors="replace")
-        for linha in texto.splitlines():
+    for arq in sorted(pasta_import.rglob("*")):
+        sufixo = arq.suffix.lower()
+        if sufixo == ".txt":
+            bruto = arq.read_bytes()
+            try:
+                texto = bruto.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                texto = bruto.decode("cp1252", errors="replace")
+            linhas = texto.splitlines()
+        elif sufixo == ".xlsx":
+            linhas = _nomes_xlsx(arq)
+        else:
+            continue
+        for linha in linhas:
             n = nucleo(linha)
             if len(n) >= 5:  # evita falsos positivos com siglas curtíssimas
                 nomes.add(n)
-    return nomes
+    return nomes - _nomes_publicos()
 
 
 def diff(intervalo: str | None) -> tuple[list[str], list[tuple[str, str]]]:

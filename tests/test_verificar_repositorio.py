@@ -37,3 +37,19 @@ def test_bloqueia_arquivos_de_dados_e_segredos():
                      [("src/ok.py", 'API_KEY = "abcdefghijk123"'), ("tests/t.py", 'senha = "ficticia-123"'),
                       ("pyproject.toml", 'espaco-alarcon-redefinir-senha = "espaco_alarcon.x:main"')], set())
     assert len(p) == 4
+
+
+def test_lista_em_planilha_do_erp_e_em_subpasta(tmp_path):
+    from openpyxl import Workbook
+    wb = Workbook()
+    wb.active.title = "clientes"
+    wb.active.append(["Cód PN", "Nome PN", "Nome fantasia", "CNPJ/CPF - Padrão"])
+    wb.active.append(["C1", "GAMA FICTICIA CABOS LTDA", "GAMAFIC CABOS", ""])
+    (tmp_path / "copias").mkdir()
+    wb.save(tmp_path / "copias" / "erp.xlsx")
+    assert vr.carregar_nomes(tmp_path) == {"GAMA FICTICIA CABOS", "GAMAFIC CABOS"}
+
+
+def test_nome_de_estado_nao_e_tratado_como_cliente(tmp_path):
+    (tmp_path / "l.txt").write_text("Paraná\nGAMA FICTICIA CABOS LTDA\n", encoding="utf-8")
+    assert vr.carregar_nomes(tmp_path) == {"GAMA FICTICIA CABOS"}
