@@ -1,7 +1,7 @@
 """Varredura antes de commit/push (seção 13 do prompt).
 
 Procura, nas linhas ADICIONADAS do diff staged (ou de um intervalo de commits):
-- nomes da lista de referência (DATA_DIR/import, .txt e .xlsx, inclusive cópias), após normalização;
+- nomes da lista de referência (DATA_DIR/import, .txt, .xlsx e .csv, inclusive cópias), após normalização;
 - padrões de segredos;
 - arquivos proibidos (data/, bancos, planilhas, .env).
 
@@ -27,7 +27,7 @@ PADROES_SEGREDO = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"),
 ]
-ARQUIVOS_PROIBIDOS = re.compile(r"(^|/)(data/|\.env$|.*\.(db|sqlite3?|xlsx|xls)$|.*-(wal|shm)$)")
+ARQUIVOS_PROIBIDOS = re.compile(r"(^|/)(data/|\.env$|.*\.(db|sqlite3?|xlsx|xls|csv)$|.*-(wal|shm)$)")
 
 
 def normalizar(texto: str) -> str:
@@ -44,16 +44,17 @@ def nucleo(nome: str) -> str:
     return " ".join(partes)
 
 
-def _nomes_xlsx(arq: Path) -> list[str]:
-    """Nomes (e nomes fantasia) de uma planilha, com o mesmo leitor da importação."""
+def _nomes_tabela(arq: Path) -> list[str]:
+    """Nomes (e nomes fantasia) de uma planilha .xlsx ou .csv, com o mesmo leitor da importação."""
     try:
         sys.path.insert(0, str(RAIZ / "src"))
-        from espaco_alarcon.domain.referencia import ArquivoInvalido, ler_xlsx
+        from espaco_alarcon.domain.referencia import ArquivoInvalido, ler_csv, ler_xlsx
     except ImportError:
         print(f"AVISO: dependências do projeto ausentes; planilha {arq.name} não verificada.")
         return []
     try:
-        return [n for r in ler_xlsx(arq).registros for n in (r.nome, r.fantasia) if n]
+        leitor = ler_csv if arq.suffix.lower() == ".csv" else ler_xlsx
+        return [n for r in leitor(arq).registros for n in (r.nome, r.fantasia) if n]
     except ArquivoInvalido:
         return []
 
@@ -79,8 +80,8 @@ def carregar_nomes(pasta_import: Path) -> set[str]:
             except UnicodeDecodeError:
                 texto = bruto.decode("cp1252", errors="replace")
             linhas = texto.splitlines()
-        elif sufixo == ".xlsx":
-            linhas = _nomes_xlsx(arq)
+        elif sufixo in (".xlsx", ".csv"):
+            linhas = _nomes_tabela(arq)
         else:
             continue
         for linha in linhas:

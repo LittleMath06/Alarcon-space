@@ -19,7 +19,7 @@ Windows: `docs/09-roteiro-testes-windows.md`); Sprint 9 em andamento. Documenta�
 No primeiro acesso o sistema pede para criar o usuário (só pelo próprio computador, não pela rede).
 
 Os dados ficam em `.\data\` (desenvolvimento) ou `%LOCALAPPDATA%\EspacoAlarcon\` (executável) e **nunca vão para o GitHub**.
-Coloque a lista de clientes já atendidos em `.\data\import\clientes-ja-atendidos.txt`.
+Importe a Lista de Clientes já cotados (planilha `.xlsx`/`.csv` com "Razão Social" e "CNPJ") pela tela **Importação**; o arquivo fica em `.\data\import\`, fora do Git.
 
 ## Documentação
 

@@ -85,6 +85,7 @@
           {% if l.nome_fantasia %}<br><span class="suave">{{ l.nome_fantasia }}</span>{% endif %}
           {% if l.matriz_filial == "2" %}<span class="etiqueta">filial</span>{% endif %}
           {% if l.referencia %}<span class="etiqueta andamento">já atendida/cotada</span>{% endif %}
+          {% if l.referencia_conferir %}<a href="/empresa/{{ l.cnpj }}#lista-clientes" class="etiqueta erro" title="Esta empresa está ligada a uma linha da Lista de Clientes já cotados com alerta ou pendência. Confira antes de abordar.">lista de clientes: conferir</a>{% endif %}
           {% if l.lead_etapa %}<span class="etiqueta ok">lead: {{ l.lead_etapa }}</span>
           {% else %}<form method="post" action="/leads/salvar" class="inline"><input type="hidden" name="csrf_token" value="{{ sessao.csrf_token }}">
             <input type="hidden" name="cnpj" value="{{ l.cnpj }}"><input type="hidden" name="voltar" value="{{ url_atual }}">

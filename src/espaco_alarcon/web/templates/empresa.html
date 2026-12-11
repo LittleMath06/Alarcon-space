@@ -26,6 +26,10 @@
 {% if e.nao_contatar %}<p class="aviso erro"><strong>Não contatar:</strong> esta empresa pediu para não ser contatada{% if e.nao_contatar.motivo %} ({{ e.nao_contatar.motivo }}){% endif %}.</p>{% endif %}
 {% if e.referencia %}<p class="aviso info">Empresa da <strong>lista de referência</strong> ({{ e.referencia.origem }}): já atendida ou cotada.
   Não aparece como lead novo. <a href="/importacao/revisar/{{ e.referencia.id }}">Ver conciliação</a></p>{% endif %}
+{% if e.referencia_conferir %}<div class="aviso erro" id="lista-clientes"><strong>Lista de Clientes já cotados: conferir.</strong>
+  Esta empresa pode já ser cliente, mas o vínculo com a lista ainda não foi confirmado. Revise antes de abordar:
+  <ul>{% for c in e.referencia_conferir %}<li><a href="/importacao/revisar/{{ c.id }}">Linha {{ c.linha }} da lista</a> —
+    {% if c.alerta %}{{ c.alerta }}{% elif c.status == "ambiguo" %}mais de uma empresa possível{% else %}vínculo provável, ainda não confirmado{% endif %}</li>{% endfor %}</ul></div>{% endif %}
 
 <section class="cartao" id="lead">
   {% set l = e.lead %}

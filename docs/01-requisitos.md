@@ -34,7 +34,7 @@ organizar novos clientes de maneira confiável e com menos esforço manual?"*
 | RF06 | Busca nacional com filtros combináveis, paginação e ordenação no servidor | 2b |
 | RF07 | Ficha completa da empresa; botões copiar com fallback em 3 níveis (seção 5.4 do prompt) | 2b |
 | RF08 | Segmentos N:N com CNAE de origem; segmento principal = o do CNAE principal | 2b/4 |
-| RF09 | Importação da lista de referência (txt/xlsx), normalização, conciliação, revisão manual, relatório | 3 |
+| RF09 | Importação da Lista de Clientes já cotados (xlsx/csv com razão social + CNPJ; txt), normalização, conciliação, revisão manual, relatório | 3 |
 | RF10 | Empresas da referência nunca aparecem como leads novos (salvo reavaliação explícita) | 3 |
 | RF11 | Índice interno de compatibilidade com motivos e linha de produto sugerida; pesos editáveis | 4 |
 | RF12 | QSA da Receita; contatos com tipo, área, origem, forma de determinação e data | 5 |

@@ -35,12 +35,22 @@ garantia de compra.
 3. Se a internet cair ou o computador desligar, clique de novo em "Importar / atualizar agora": ele continua de onde parou.
 4. Depois, a cada mês, o sistema confere sozinho se saiu base nova e atualiza.
 
-## 5. Lista de clientes já atendidos
+## 5. Lista de Clientes já cotados
 
-1. Vá em **Importação**, escolha o arquivo (`.txt` com um nome por linha, ou a planilha `.xlsx`) e clique em **Importar e conciliar**.
-2. O sistema acha as empresas na base. As que ele não tiver certeza aparecem em **Pendências**:
-   abra **Revisar** e clique em **É esta**, **Não é esta empresa** ou digite o CNPJ.
-3. Essas empresas **não aparecem como leads novos** na busca.
+1. No sistema de cotação, exporte a lista com as colunas **Razão Social** (coluna A) e **CNPJ** (coluna B), em
+   `.xlsx` ou `.csv`. O CNPJ pode vir com ou sem pontuação.
+2. Vá em **Importação**, escolha o arquivo e clique em **Importar e conciliar** (a origem já vem como
+   "Lista de Clientes já cotados"). A lista nova substitui a anterior.
+3. Linha com **CNPJ válido** é confirmada na hora, sem depender do nome. Matriz e filiais contam como um cliente só.
+   Linhas sem CNPJ válido (inválido, vazio ou CPF) são procuradas pelo nome.
+4. Confira o quadro do relatório: confirmados pelo CNPJ, confirmados pelo nome, CNPJs inválidos e alertas "conferir".
+5. Abra a aba **Com alerta** e a aba **Pendências**. Em cada linha, clique em **Revisar**:
+   - alerta "Conferir" (o nome da lista é bem diferente do nome do CNPJ na Receita): se estiver certo, clique em
+     **Conferido: a empresa está certa**; se o CNPJ estiver errado no sistema de cotação, corrija lá;
+   - pendência: clique em **É esta**, **Não é esta empresa** ou digite o CNPJ.
+6. Empresas confirmadas e sem alerta **não aparecem como leads novos** na busca. As que têm alerta ou pendência
+   **continuam aparecendo**, com a etiqueta vermelha **"lista de clientes: conferir"**, para ninguém abordar por engano
+   um cliente que talvez já exista.
 
 ## 6. Buscar empresas
 
