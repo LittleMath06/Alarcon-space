@@ -45,7 +45,7 @@ def test_referencias_alteram_o_indice(cfg, base, tmp_path):
     antes = score(base, "66666666000100")
     lista = tmp_path / "l.txt"
     lista.write_text("EMPRESA FICTICIA 77777777 LTDA\n", encoding="utf-8")   # instaladora (4321-5/00)
-    referencia.importar(base, cfg.import_dir, lista, "l.txt", "lista do Paulo")
+    referencia.importar(base, cfg.import_dir, lista, "l.txt", "Lista de Clientes já cotados")
     assert indice.situacao(base)["desatualizado"]
     perfil = indice.perfil_referencias(base)
     assert perfil["empresas"] == 1 and perfil["cnae_principal"] == {"4321500": 1}

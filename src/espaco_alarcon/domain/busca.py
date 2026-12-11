@@ -198,6 +198,7 @@ def buscar(conn: sqlite3.Connection, f: Filtros, por_pagina: int = POR_PAGINA) -
         "SELECT e.cnpj, e.nome_fantasia, e.matriz_filial, e.situacao, e.uf, e.cnae_principal, e.email, "
         "e.ddd1, e.telefone1, e.data_inicio, e.atualizado_em, p.razao_social, p.porte, p.capital_social, "
         "e.cnpj_basico IN (SELECT cnpj_basico FROM referencia_empresa) AS referencia, "
+        "e.cnpj_basico IN (SELECT cnpj_basico FROM referencia_conferir) AS referencia_conferir, "
         "i.score, i.motivos, i.linha_produto, "
         "(SELECT t.nome || CASE WHEN l.favorito THEN ' ★' ELSE '' END FROM lead l JOIN etapa t ON t.id = l.etapa_id "
         " WHERE l.cnpj = e.cnpj AND l.descartado = 0) AS lead_etapa, "
@@ -241,6 +242,7 @@ COLUNAS_EXPORTACAO = [
     ("score", "Índice (estimativa interna)"), ("linha_produto", "Linha de produto sugerida"),
     ("telefone", "Telefone cadastral (Receita)"), ("email", "E-mail cadastral (Receita)"),
     ("lead_etapa", "Lead (etapa)"), ("referencia_txt", "Já atendida/cotada"),
+    ("conferir_txt", "Lista de clientes: conferir"),
 ]
 LIMITE_EXPORTACAO = 50_000
 
@@ -264,5 +266,6 @@ def buscar_para_exportar(conn: sqlite3.Connection, f: Filtros) -> list[dict]:
         l["porte_desc"] = PORTES.get(l["porte"] or "", "")
         l["telefone"] = f"({l['ddd1']}) {l['telefone1']}" if l["telefone1"] else ""
         l["referencia_txt"] = "sim" if l.get("referencia") else ""
+        l["conferir_txt"] = "sim" if l.get("referencia_conferir") else ""
         l["score"] = round(l["score"]) if l.get("score") is not None else None
     return linhas[:LIMITE_EXPORTACAO]

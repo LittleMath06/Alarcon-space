@@ -6,7 +6,7 @@
 
 - Tela **Importação**: envio de `.txt` (um nome por linha; UTF-8, com leitura alternativa em Windows-1252) ou `.xlsx`
   (aba `Planilha1`, coluna `Cliente que já tiveram cotação`); importar direto da pasta `DATA_DIR\import\`;
-  origem "lista do Paulo" ou "apresentação" (`clientes-apresentacao.txt` — não fornecido; registrado como ausente).
+  origem "lista do Paulo" (hoje "Lista de Clientes já cotados", ver `docs/06-lista-de-referencia.md`) ou "apresentação" (`clientes-apresentacao.txt` — não fornecido; registrado como ausente).
 - O arquivo original nunca é alterado: o sistema grava uma cópia em `DATA_DIR\import\copias\` com SHA-256.
 - **Normalização** preservando o nome original: acentos, caixa, pontuação, espaços, sufixos societários (LTDA, S/A, EIRELI,
   ME, EPP, SPE, "EM RECUPERACAO JUDICIAL"…), restos de truncamento (L, LT, EIRE), abreviações (IND, COM, MAT, ELET,

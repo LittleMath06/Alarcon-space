@@ -13,10 +13,18 @@
 {% elif msg == "nao_encontrado" %}<p class="aviso sucesso" role="status">Marcado como não encontrado.</p>
 {% elif msg == "api_ok" %}<p class="aviso sucesso" role="status">Consulta à BrasilAPI concluída.</p>
 {% elif msg == "api_erro" %}<p class="aviso erro" role="alert">{{ detalhe }}</p>
+{% elif msg == "conferido" %}<p class="aviso sucesso" role="status">Linha marcada como conferida; o alerta foi resolvido.</p>
 {% elif msg == "desfeito" %}<p class="aviso sucesso" role="status">Decisão desfeita; conciliação automática refeita.</p>{% endif %}
 
-{% if r.cnpj_planilha or r.uf_planilha or r.codigo_planilha %}<p class="dica">Dados da planilha:
-  {% if r.codigo_planilha %}código {{ r.codigo_planilha }} · {% endif %}{% if r.cnpj_planilha %}CNPJ <strong>{{ cnpj_planilha_fmt }}</strong> · {% endif %}{{ r.cidade_planilha or "" }}{% if r.uf_planilha %}/{{ r.uf_planilha }}{% endif %}</p>{% endif %}
+<p class="dica">CNPJ na planilha: {% if r.cnpj_planilha %}<strong>{{ cnpj_planilha_fmt }}</strong>{% elif r.alerta_importacao and "CNPJ inválido" in r.alerta_importacao %}<strong>inválido</strong> (não foi usado){% else %}não informado{% endif %}
+  {% if r.codigo_planilha %} · código {{ r.codigo_planilha }}{% endif %}{% if r.cidade_planilha or r.uf_planilha %} · {{ r.cidade_planilha or "" }}{% if r.uf_planilha %}/{{ r.uf_planilha }}{% endif %}{% endif %}
+  {% if r.forma_confirmacao %} · confirmado {{ {"cnpj_planilha": "pelo CNPJ da planilha", "nome": "pelo nome", "manual": "por decisão manual"}[r.forma_confirmacao] }}{% endif %}</p>
+
+{% if r.alerta %}<div class="aviso erro" role="alert"><strong>Alerta:</strong> {{ r.alerta }}
+  <p>Enquanto o alerta estiver aberto, a empresa continua aparecendo na busca com a etiqueta "conferir".</p>
+  {% if r.status == "confirmado" %}<form method="post" action="/importacao/revisar/{{ r.id }}/conferido" class="inline"><input type="hidden" name="csrf_token" value="{{ sessao.csrf_token }}">
+    <button class="botao pequeno">Conferido: a empresa está certa</button></form>{% endif %}</div>
+{% elif r.conferido_em %}<p class="dica">Conferido em {{ r.conferido_em[:10] | data_br }}.</p>{% endif %}
 
 {% if r.pessoa_fisica_provavel %}<p class="aviso info">Este nome parece conter o nome de uma pessoa (empresário individual): trate como dado pessoal (LGPD).</p>{% endif %}
 {% if original %}<p class="aviso info">Este nome é duplicado de: <a href="/importacao/revisar/{{ original.id }}">{{ original.nome_original }}</a>.</p>{% endif %}

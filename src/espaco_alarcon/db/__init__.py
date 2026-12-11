@@ -56,22 +56,33 @@ def versao_atual(conn: sqlite3.Connection) -> int:
     return int(row[0])
 
 
-def migrar(conn: sqlite3.Connection) -> list[str]:
-    """Aplica, em ordem e cada uma numa transação, as migrações ainda não aplicadas."""
+SEM_CHAVES_ESTRANGEIRAS = "-- sem-chaves-estrangeiras"
+
+
+def migrar(conn: sqlite3.Connection, ate: int | None = None) -> list[str]:
+    """Aplica, em ordem e cada uma numa transação, as migrações ainda não aplicadas (até a versão `ate`).
+
+    Uma migração cuja primeira linha é "-- sem-chaves-estrangeiras" roda com as chaves estrangeiras desligadas
+    (necessário para recriar uma tabela referenciada por outras sem apagar em cascata) e só é gravada se
+    PRAGMA foreign_key_check não encontrar nenhuma referência quebrada."""
     atual = versao_atual(conn)
     aplicadas = []
     for versao, nome, sql in _migracoes_disponiveis():
-        if versao <= atual:
+        if versao <= atual or (ate is not None and versao > ate):
             continue
-        conn.execute("BEGIN IMMEDIATE")
+        sem_fk = sql.lstrip().startswith(SEM_CHAVES_ESTRANGEIRAS)
+        if sem_fk:
+            conn.execute("PRAGMA foreign_keys=OFF")     # só tem efeito fora de uma transação
         try:
-            for comando in _dividir_sql(sql):
-                conn.execute(comando)
-            conn.execute("INSERT INTO schema_versao (versao, arquivo) VALUES (?, ?)", (versao, nome))
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
-        conn.execute("COMMIT")
+            with transacao(conn):
+                for comando in _dividir_sql(sql):
+                    conn.execute(comando)
+                if sem_fk and conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise sqlite3.IntegrityError(f"Migração {nome} deixaria referências quebradas no banco.")
+                conn.execute("INSERT INTO schema_versao (versao, arquivo) VALUES (?, ?)", (versao, nome))
+        finally:
+            if sem_fk:
+                conn.execute("PRAGMA foreign_keys=ON")
         aplicadas.append(nome)
     return aplicadas
 

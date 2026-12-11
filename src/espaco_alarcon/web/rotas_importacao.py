@@ -20,7 +20,7 @@ STATUS = {
     "confirmado": "Confirmado", "provavel": "Provável — requer revisão", "ambiguo": "Ambíguo",
     "nao_encontrado": "Não encontrado", "duplicado": "Duplicado",
 }
-EXTENSOES = {".txt", ".xlsx"}
+EXTENSOES = {".xlsx", ".csv", ".txt"}
 
 
 def _arquivos_na_pasta(pasta: Path) -> list[Path]:
@@ -30,7 +30,7 @@ def _arquivos_na_pasta(pasta: Path) -> list[Path]:
 
 
 def _origem_padrao(nome: str) -> str:
-    return "apresentação" if "apresenta" in nome.lower() else "lista do Paulo"
+    return "apresentação" if "apresenta" in nome.lower() else ref.ORIGEM_CLIENTES
 
 
 def registrar_rotas(app: FastAPI, web) -> None:
@@ -44,6 +44,8 @@ def registrar_rotas(app: FastAPI, web) -> None:
                sessao: auth.Sessao = Depends(web.sessao_atual), conn: sqlite3.Connection = Depends(web.db)):
         if status == "pendencias":
             filtro, params = "r.status IN ('provavel', 'ambiguo', 'nao_encontrado')", []
+        elif status == "alerta":
+            filtro, params = "r.alerta IS NOT NULL", []
         elif status in STATUS:
             filtro, params = "r.status = ?", [status]
         else:
@@ -57,7 +59,8 @@ def registrar_rotas(app: FastAPI, web) -> None:
             "ativo": "importacao", "sessao": sessao, "rel": ref.relatorio(conn), "linhas": linhas,
             "filtro_status": status, "status_nomes": STATUS, "msg": msg, "base_ok": base_ok,
             "na_pasta": [(p.name, _origem_padrao(p.name)) for p in _arquivos_na_pasta(pasta_import)],
-            "pasta_import": str(pasta_import), "origens": ref.ORIGENS,
+            "pasta_import": str(pasta_import), "origens": ref.ORIGENS, "origem_padrao": ref.ORIGEM_CLIENTES,
+            "coluna_razao": ref.COLUNA_RAZAO_SOCIAL, "coluna_cnpj": ref.COLUNA_CNPJ,
             "detalhe": request.query_params.get("detalhe", ""),
         })
 
@@ -80,7 +83,7 @@ def registrar_rotas(app: FastAPI, web) -> None:
         web.exigir_csrf(sessao, csrf_token)
         nome = Path(arquivo.filename or "lista.txt").name
         if Path(nome).suffix.lower() not in EXTENSOES:
-            return RedirectResponse("/importacao?msg=erro&detalhe=" + _q("Use um arquivo .txt ou .xlsx."),
+            return RedirectResponse("/importacao?msg=erro&detalhe=" + _q("Use um arquivo .xlsx, .csv ou .txt."),
                                     status_code=303)
         conteudo = await arquivo.read(ref.TAMANHO_MAXIMO + 1)
         if len(conteudo) > ref.TAMANHO_MAXIMO:
@@ -200,6 +203,14 @@ def registrar_rotas(app: FastAPI, web) -> None:
         _ref_existe(conn, ref_id)
         ref.marcar_nao_encontrado(conn, ref_id, observacao.strip())
         return _acao(ref_id, "nao_encontrado")
+
+    @app.post("/importacao/revisar/{ref_id}/conferido")
+    def acao_conferido(ref_id: int, csrf_token: str = Form(""), sessao: auth.Sessao = Depends(web.sessao_atual),
+                       conn: sqlite3.Connection = Depends(web.db)):
+        web.exigir_csrf(sessao, csrf_token)
+        _ref_existe(conn, ref_id)
+        ref.marcar_conferido(conn, ref_id)
+        return _acao(ref_id, "conferido")
 
     @app.post("/importacao/revisar/{ref_id}/desfazer")
     def acao_desfazer(ref_id: int, csrf_token: str = Form(""), sessao: auth.Sessao = Depends(web.sessao_atual),
